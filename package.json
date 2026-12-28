@@ -1,0 +1,1 @@
+{"private":true,"type":"module","engines":{"node":"22.x"},"dependencies":{"@vercel/functions":"4.0.8","@vercel/queue":"0.12.1","web-push":"3.6.7"}}
