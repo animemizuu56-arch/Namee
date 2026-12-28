@@ -1,0 +1,51 @@
+name: Publish Harianku v2
+
+on:
+  push:
+    branches:
+      - harianku-v2-staging
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout staging upload
+        uses: actions/checkout@v4
+        with:
+          ref: harianku-v2-staging
+          path: staging
+
+      - name: Extract Harianku source
+        run: |
+          mkdir extracted
+          unzip -q "staging/Harianku-v2-upgraded(1).zip" -d extracted
+          test -f extracted/harianku/index.html
+          test -f extracted/harianku/app.js
+          test -f extracted/harianku/style.css
+
+      - name: Checkout production branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish source files to main
+        run: |
+          cp -a extracted/harianku/. production/
+          cp extracted/README-PENINGKATAN.md production/README-PENINGKATAN.md
+          rm -f production/Harianku-v2-upgraded.zip production/Harianku-v2-upgraded\(1\).zip
+          cd production
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to publish"
+            exit 0
+          fi
+          git commit -m "Publish Harianku v2 upgrade"
+          git push origin HEAD:main
