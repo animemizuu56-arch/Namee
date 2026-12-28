@@ -1,6 +1,30 @@
 (() => {
 "use strict";
 const KEY = "harianku.v1";
+let deferredInstallPrompt = null;
+let installDone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+try { installDone = installDone || localStorage.getItem("harianku.installed") === "1"; } catch { /* optional */ }
+if (installDone) { try { localStorage.setItem("harianku.installed", "1"); } catch { /* optional */ } }
+async function installApp() {
+  if (installDone) return;
+  if (!deferredInstallPrompt) {
+    toast("Buka menu browser ⋮, lalu pilih “Instal aplikasi” atau “Tambahkan ke layar utama”.");
+    return;
+  }
+  const promptEvent = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  try {
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    if (choice?.outcome === "accepted") {
+      installDone = true;
+      try { localStorage.setItem("harianku.installed", "1"); } catch { /* optional */ }
+      render();
+    }
+  } catch {
+    toast("Instalasi belum bisa dimulai. Coba lewat menu browser.");
+  }
+}
 const $ = s => document.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -99,7 +123,7 @@ const P = {
   focus: "M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM12 10v4M9 2h6", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c1-5 4-7 8-7s7 2 8 7",
   trophy: "M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 21h8M9 21l1-3h4l1 3",
   sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6", today: "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4",
-  lock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3", chart: "M4 19V5M4 19h17M8 15l3-4 3 2 5-7", bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
+  lock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3", download: "M12 3v12m0 0 5-5m-5 5-5-5M5 17v3h14v-3", chart: "M4 19V5M4 19h17M8 15l3-4 3 2 5-7", bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   check: "m5 12.5 4.5 4.5L19 7", trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14", flame: "M12 3c1 4 6 5 6 11a6 6 0 0 1-12 0c0-3 2-4 2-6 2 1 3 2 3 4 1-2 1-6 1-9z"
 };
 function icon(n) { return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`; }
@@ -501,6 +525,7 @@ document.addEventListener("click", e => {
   if (!b) return;
   const a = b.dataset.act, box = b.getBoundingClientRect();
   tap = { x: box.left + box.width / 2, y: box.top };
+  if (a === "install") return installApp();
   if (a === "editTask") return editTask(b.dataset.id);
   if (a === "note") return editNote(b.dataset.id);
   if (a === "delHabit") return removeHabit(b.dataset.id);
@@ -646,7 +671,7 @@ function placeDock() {
 function render() {
   const now = route(), y = scrollY, view = $("#view");
   document.documentElement.style.setProperty("--t", -(performance.now() % 14000) + "ms");
-  $("#bar").innerHTML = `<b id="now"></b><a href="#home"><b>Harianku</b></a><a class="pill" href="#trophy" aria-label="Trophy">${icon("trophy")}${total()}</a>`;
+  $("#bar").innerHTML = `<b id="now"></b><a href="#home"><b>Harianku</b></a>${installDone ? "" : `<button type="button" class="install-btn" data-act="install" aria-label="Instal aplikasi">${icon("download")}<span>Instal</span></button>`}<a class="pill" href="#trophy" aria-label="Trophy">${icon("trophy")}${total()}</a>`;
   const typed = view.dataset.page === now ? $$("[data-form] [name]", view).map(el => [el.form.dataset.form, el.name, el.value, el === document.activeElement]) : [];
   view.innerHTML = pages[now]();
   for (const [form, name, value, focused] of typed) {
@@ -660,6 +685,16 @@ addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
 addEventListener("storage", e => { if (e.key === KEY) { try { data = clean(JSON.parse(e.newValue)); look(); render(); } catch { /* ignore */ } } });
 document.addEventListener("visibilitychange", beat);
 look(); save(); render();
+addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+addEventListener("appinstalled", () => {
+  installDone = true;
+  deferredInstallPrompt = null;
+  try { localStorage.setItem("harianku.installed", "1"); } catch { /* optional */ }
+  render();
+});
 setInterval(beat, 500);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();
