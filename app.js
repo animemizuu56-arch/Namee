@@ -3,8 +3,6 @@
 const KEY = "harianku.v1";
 let deferredInstallPrompt = null;
 let installDone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-try { installDone = installDone || localStorage.getItem("harianku.installed") === "1"; } catch { /* optional */ }
-if (installDone) { try { localStorage.setItem("harianku.installed", "1"); } catch { /* optional */ } }
 async function installApp() {
   if (installDone) return;
   if (!deferredInstallPrompt) {
@@ -18,7 +16,6 @@ async function installApp() {
     const choice = await promptEvent.userChoice;
     if (choice?.outcome === "accepted") {
       installDone = true;
-      try { localStorage.setItem("harianku.installed", "1"); } catch { /* optional */ }
       render();
     }
   } catch {
@@ -697,7 +694,6 @@ addEventListener("beforeinstallprompt", e => {
 addEventListener("appinstalled", () => {
   installDone = true;
   deferredInstallPrompt = null;
-  try { localStorage.setItem("harianku.installed", "1"); } catch { /* optional */ }
   render();
 });
 setInterval(beat, 500);
