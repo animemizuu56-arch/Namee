@@ -303,6 +303,11 @@ const pages = {
     const p = progress(), open = data.tasks.filter(t => !t.done).length, top = Math.max(0, ...data.habits.map(streak)), now = todayTasks().filter(t => !t.done).slice(0, 3);
     const hour = new Date().getHours(), hello = hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam";
     return `<div><p class="sub">${hello}${data.name ? ", " + esc(data.name) : ""}</p><h1>${nice(day(), { weekday: "long", day: "numeric", month: "long" })}</h1></div>
+      ${installDone ? "" : `<section class="install-guide glass" aria-label="Cara memasang Harianku">
+        <div class="install-guide-icon">${icon("download")}</div>
+        <div class="install-guide-copy"><b>Pasang Harianku di HP</b><p>Akses lebih cepat dari layar utama, tanpa perlu mencari website lagi.</p><small>Android: tekan Pasang sekarang. Jika belum muncul, buka menu browser ⋮ lalu pilih “Instal aplikasi” atau “Tambahkan ke layar utama”.</small></div>
+        <button type="button" class="install-guide-action" data-act="install">Pasang sekarang</button>
+      </section>`}
       <div class="stage"><div class="orbit"></div>
         <a class="slab s1" href="#tasks">${icon("tasks")}<span class="big">${open}</span><b>Tugas</b><small>belum selesai</small></a>
         <a class="slab s2" href="#habits">${icon("flame")}<span class="big">${top}</span><b>Beruntun</b><small>hari terbaik saat ini</small></a>
