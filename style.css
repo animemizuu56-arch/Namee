@@ -160,3 +160,14 @@ dialog::backdrop{background:rgba(10,15,40,.45)}dialog form{display:grid;gap:10px
 .install-btn:active{transform:scale(.94)}
 .install-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:360px){.install-btn{min-height:34px;padding:0 9px;font-size:.72rem;gap:4px}}
+
+
+/* Visible first-visit installation guide */
+.install-guide{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;align-items:start;margin:18px 0;padding:15px;border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 11%,var(--paper)),var(--paper));}
+.install-guide-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.install-guide-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.install-guide-copy b{display:block;font-size:.96rem;font-weight:850}
+.install-guide-copy p{margin:4px 0 6px;font-size:.82rem;opacity:.82;line-height:1.45}
+.install-guide-copy small{display:block;font-size:.72rem;line-height:1.5;opacity:.7}
+.install-guide-action{grid-column:2;justify-self:start;margin-top:2px;padding:9px 14px;border:0;border-radius:99px;background:var(--accent);color:white;font-weight:800;font-size:.78rem;cursor:pointer}
+@media(max-width:380px){.install-guide{padding:12px;gap:8px}.install-guide-action{grid-column:1/-1}.install-guide-copy small{font-size:.69rem}}
