@@ -1,5 +1,5 @@
 /* network first, cached copy when offline */
-const CACHE = "harianku-5";
+const CACHE = "harianku-6";
 const FILES = ["/", "/style.css", "/app.js", "/push.js", "/icon.svg", "/manifest.webmanifest", "/fonts/grotesk.woff2", "/fonts/jakarta.woff2"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
