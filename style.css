@@ -152,3 +152,11 @@ dialog::backdrop{background:rgba(10,15,40,.45)}dialog form{display:grid;gap:10px
 .session-list{gap:4px}.session-list .row{padding:7px 0}.session-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .focus-summary{display:grid;gap:8px}.focus-summary .btn{justify-self:start}.focus-summary small{line-height:1.5}
 @media(max-width:420px){.stats-grid{gap:6px}.stat-card{padding:10px}.goal-form{grid-template-columns:1fr 72px}.goal-form .btn{grid-column:1/-1}.month-summary{display:grid;grid-template-columns:1fr 1fr}.calendar-day{min-height:35px}}
+
+
+/* Compact PWA install action in the top bar */
+.install-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 12px;border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);border-radius:99px;background:color-mix(in srgb,var(--accent) 10%,var(--paper));color:var(--accent);font-size:.78rem;font-weight:800;white-space:nowrap;cursor:pointer;transition:transform .2s var(--ease),background .2s}
+.install-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.install-btn:active{transform:scale(.94)}
+.install-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:360px){.install-btn{min-height:34px;padding:0 9px;font-size:.72rem;gap:4px}}
