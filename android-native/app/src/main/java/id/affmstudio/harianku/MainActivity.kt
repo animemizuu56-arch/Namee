@@ -291,8 +291,10 @@ private fun GlassPanel(modifier: Modifier = Modifier, content: @Composable Colum
     Surface(
         modifier = modifier, color = Color.White.copy(alpha = .78f),
         shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, GlassLine),
-        shadowElevation = 2.dp, content = content
-    )
+        shadowElevation = 2.dp
+    ) {
+        Column(Modifier.fillMaxWidth()) { content() }
+    }
 }
 
 @Composable
