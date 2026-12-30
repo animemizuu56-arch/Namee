@@ -115,7 +115,7 @@ const revoke = key => { delete data.awards[key]; };
 
 /* ---------- icons ---------- */
 const P = {
-  home: "M3 11 12 4l9 7M5 10v10h14V10", tasks: "M10 6h11M10 12h11M10 18h11M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17",
+  home: "M3 11 12 4l9 7M5 10v10h14V10", chat: "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z", tasks: "M10 6h11M10 12h11M10 18h11M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17",
   habits: "M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5", notes: "M6 3h9l4 4v14H6zM9 12h7M9 16h5",
   focus: "M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM12 10v4M9 2h6", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c1-5 4-7 8-7s7 2 8 7",
   trophy: "M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 21h8M9 21l1-3h4l1 3",
@@ -260,7 +260,7 @@ const ring = (pct, inner, cls = "", extra = "") => `<div class="ring ${cls}" sty
 
 /* ---------- apps ---------- */
 let filter = "open", query = "", tab = "notes", month = day().slice(0, 7);
-const APPS = [["tasks", "Tugas", "tasks", 4], ["habits", "Kebiasaan", "habits", 1], ["notes", "Catatan", "notes", 2], ["focus", "Fokus", "focus", 3], ["trophy", "Trophy", "trophy", 7], ["today", "Hari ini", "today", 0], ["profile", "Profil", "user", 5], ["settings", "Pengaturan", "sliders", 6], ["stats", "Statistik", "chart", 5]];
+const APPS = [["tasks", "Tugas", "tasks", 4], ["habits", "Kebiasaan", "habits", 1], ["notes", "Catatan", "notes", 2], ["focus", "Fokus", "focus", 3], ["planner", "Planner", "today", 0], ["prayer", "Pengingat Sholat", "bell", 1], ["ask", "Tanya Harianku", "chat", 5], ["trophy", "Trophy", "trophy", 7], ["profile", "Profil", "user", 5], ["settings", "Pengaturan", "sliders", 6], ["stats", "Statistik", "chart", 5]];
 const BADGES = [
   ["Langkah awal", "1 tugas selesai", "tasks", 4, s => s.tasks >= 1], ["Si rajin", "10 tugas selesai", "tasks", 0, s => s.tasks >= 10], ["Mesin tugas", "50 tugas selesai", "tasks", 3, s => s.tasks >= 50],
   ["Mulai panas", "3 hari beruntun", "flame", 2, s => s.best >= 3], ["Seminggu penuh", "7 hari beruntun", "flame", 3, s => s.best >= 7], ["Tak terhentikan", "30 hari beruntun", "flame", 4, s => s.best >= 30],
@@ -295,6 +295,35 @@ const monthCells = key => {
   const count = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0).getDate();
   return [...Array(offset).fill(""), ...Array.from({ length: count }, (_, i) => key + "-" + String(i + 1).padStart(2, "0"))];
 };
+let prayerData = (() => { try { const v = JSON.parse(localStorage.getItem("harianku.prayer.v1")); return v && typeof v === "object" ? v : {timings:null,reminders:false}; } catch { return {timings:null,reminders:false}; } })();
+function savePrayer(){ try { localStorage.setItem("harianku.prayer.v1", JSON.stringify(prayerData)); } catch {} }
+async function loadPrayer(){
+  if (!navigator.geolocation) { prayerData.error = "Browser ini tidak menyediakan lokasi."; render(); return; }
+  prayerData.loading = true; prayerData.error = ""; render();
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const lat = pos.coords.latitude, lon = pos.coords.longitude;
+      const d = day().split("-").reverse().join("-");
+      const response = await fetch("https://api.aladhan.com/v1/timings/"+d+"?latitude="+encodeURIComponent(lat)+"&longitude="+encodeURIComponent(lon)+"&method=20");
+      if (!response.ok) throw new Error("Layanan jadwal tidak merespons.");
+      const json = await response.json(), timings = json?.data?.timings;
+      if (!timings) throw new Error("Jadwal sholat belum tersedia untuk lokasi ini.");
+      prayerData = {...prayerData, timings, date:day(), lat, lon, label:"Lokasi perangkat", loading:false, error:"", sent: prayerData.date === day() ? (prayerData.sent||{}) : {}};
+      savePrayer(); render();
+    } catch(err) { prayerData.loading=false; prayerData.error=err.message||"Gagal mengambil jadwal."; render(); }
+  }, err => { prayerData.loading=false; prayerData.error=err.code===1 ? "Izin lokasi ditolak. Izinkan lokasi melalui pengaturan browser." : "Lokasi tidak dapat dibaca. Coba lagi atau periksa GPS."; render(); }, {enableHighAccuracy:true,timeout:12000,maximumAge:3600000});
+}
+function prayerReminderBeat(){
+  if (!prayerData?.reminders || prayerData.date !== day() || !prayerData.timings || !("Notification" in window) || Notification.permission !== "granted") return;
+  const now = new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+  for (const [key,name] of [["Fajr","Subuh"],["Dhuhr","Dzuhur"],["Asr","Ashar"],["Maghrib","Maghrib"],["Isha","Isya"]]) {
+    const time = String(prayerData.timings[key]||"").slice(0,5);
+    if (time === now && prayerData.sent?.[key] !== day()) {
+      prayerData.sent = {...prayerData.sent,[key]:day()}; savePrayer();
+      notify("Waktu sholat "+name, "Sudah masuk waktu "+name+".", "prayer-"+key);
+    }
+  }
+}
 const pages = {
   home() {
     const p = progress(), open = data.tasks.filter(t => !t.done).length, top = Math.max(0, ...data.habits.map(streak)), now = todayTasks().filter(t => !t.done).slice(0, 3);
@@ -310,19 +339,28 @@ const pages = {
         <a class="slab s2" href="#habits">${icon("flame")}<span class="big">${top}</span><b>Beruntun</b><small>hari terbaik saat ini</small></a>
         <a class="pill coin" href="#trophy">${icon("trophy")}${total()} trophy, level ${level()}</a></div>
       <nav class="apps glass" aria-label="Aplikasi">${APPS.map(([k, l, i, c]) => `<a class="app" href="#${k}">${tile(i, c)}${l}</a>`).join("")}</nav>
-      <a class="hero glass" href="#today">${ring(p.pct, `<span>${p.pct}%</span>`)}<div><span class="big">Progres hari ini</span><small>${p.all ? `${p.done} dari ${p.all} selesai` : "Belum ada rencana hari ini"}</small></div></a>
+      <a class="hero glass" href="#tasks">${ring(p.pct, `<span>${p.pct}%</span>`)}<div><span class="big">Progres hari ini</span><small>${p.all ? `${p.done} dari ${p.all} selesai` : "Belum ada rencana hari ini"}</small></div></a>
       ${now.length ? `<h2>Berikutnya</h2><ul>${now.map(taskRow).join("")}</ul>` : ""}`;
-  },
-  today() {
-    const tasks = todayTasks(), p = progress();
-    return `${title("today", 0, "Hari ini")}<div class="hero glass">${ring(p.pct, `<span>${p.pct}%</span>`)}<div><span class="big">${p.done} dari ${p.all}</span><small>${p.all && p.done === p.all ? "Semua beres hari ini" : "selesai hari ini"}</small></div></div>
-      ${addTask(day())}<h2>Tugas</h2>${tasks.length ? `<ul>${tasks.map(taskRow).join("")}</ul>` : empty("Tidak ada tugas untuk hari ini.")}
-      <h2>Kebiasaan</h2>${data.habits.length ? `<ul>${data.habits.map(h => { const on = h.log.includes(day()); return `<li class="row glass${on ? " done" : ""}"><button class="check" data-act="habit" data-id="${h.id}" data-day="${day()}" aria-pressed="${on}" aria-label="${esc(h.title)}">${icon("check")}</button><span class="grow"><b>${esc(h.title)}</b><small>${streak(h)} hari beruntun</small></span><span class="pts">+30</span></li>`; }).join("")}</ul>` : empty("Belum ada kebiasaan.")}`;
   },
   tasks() {
     const tasks = data.tasks.filter(t => filter === "done" ? t.done : !t.done).sort(filter === "done" ? (a, b) => b.done.localeCompare(a.done) : order);
     return `${title("tasks", 4, "Tugas")}${addTask("")}<div class="seg"><button data-act="filter" data-v="open" aria-pressed="${filter === "open"}">Belum selesai</button><button data-act="filter" data-v="done" aria-pressed="${filter === "done"}">Selesai</button></div>
       ${tasks.length ? `<ul>${tasks.map(taskRow).join("")}</ul>` : empty(filter === "done" ? "Belum ada tugas yang selesai." : "Daftar kosong. Tulis tugas di atas.")}`;
+  },
+  prayer() {
+    const p = prayerData, names = [["Fajr","Subuh"],["Dhuhr","Dzuhur"],["Asr","Ashar"],["Maghrib","Maghrib"],["Isha","Isya"]];
+    const times = p?.timings || {};
+    const ready = names.every(([k]) => /^\\d{2}:\\d{2}/.test(times[k] || ""));
+    const next = ready ? names.map(([k,n]) => ({name:n,time:times[k].slice(0,5)})).find(x => x.time > new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})) || null : null;
+    return `${title("bell", 1, "Pengingat Sholat")}
+      <section class="card glass hp-prayer-hero"><span class="sub">JADWAL HARI INI</span><h2>${nice(day(), {weekday:"long",day:"numeric",month:"long"})}</h2><p>${p?.label ? esc(p.label) : "Lokasi belum dipilih"}</p>
+      ${ready ? `<div class="hp-next"><small>Waktu berikutnya</small><b>${next ? next.name+" · "+next.time : "Semua waktu sholat hari ini telah masuk"}</b></div>` : `<p class="sub">${p?.error ? esc(p.error) : "Izinkan lokasi agar jadwal sholat sesuai tempatmu."}</p>`}
+      <div class="actions"><button class="btn main" data-act="prayerLocate">${p?.loading ? "Memuat..." : "Gunakan lokasi HP"}</button><button class="btn" data-act="prayerRefresh">Perbarui</button></div></section>
+      ${ready ? `<section class="card glass"><h2>Jadwal sholat</h2><div class="hp-prayer-list">${names.map(([k,n])=>`<div class="hp-prayer-row"><span>${n}</span><b>${esc(times[k].slice(0,5))}</b></div>`).join("")}</div><p class="sub">Jadwal dihitung dari koordinat perangkat. Periksa kembali dengan jadwal resmi masjid setempat.</p></section>` : ""}
+      <section class="card glass"><h2>Notifikasi sholat</h2><p class="sub">Pengingat akan muncul saat Harianku terbuka atau berjalan di latar belakang. Izin notifikasi diperlukan.</p><button class="btn ${p?.reminders ? "" : "main"}" data-act="prayerNotify">${p?.reminders ? "Pengingat aktif · Matikan" : "Aktifkan pengingat"}</button></section>`;
+  },
+  ask() {
+    return `${title("chat", 5, "Tanya Harianku")}<section class="card glass hp-ask-intro"><span class="sub">ASISTEN HARIANKU</span><h2>Tempat bertanya dan menyusun rencana.</h2><p>AI akan membantu memahami tugas, kebiasaan, jadwal, dan progresmu. Koneksi AI belum diaktifkan; nanti kita sambungkan setelah layanan dan pengaturannya siap.</p><span class="hp-status">AI belum terhubung</span></section><section class="card glass"><h2>Yang akan bisa kamu tanyakan</h2><div class="hp-ask-suggestions"><span>Susun jadwal belajar hari ini</span><span>Bantu prioritaskan tugasku</span><span>Evaluasi progres minggu ini</span><span>Buat rencana agar lebih konsisten</span></div></section>`;
   },
   habits() {
     const monday = shift(day(), -((new Date().getDay() + 6) % 7)), week = [0, 1, 2, 3, 4, 5, 6].map(n => shift(monday, n));
@@ -433,7 +471,7 @@ function beat() {
   watch();
   const c = $("#now");
   if (c) c.textContent = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-  if (!timer.end) return;
+  prayerReminderBeat();\n  if (!timer.end) return;
   timer.left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
   if ($("#clock")) { $("#clock").textContent = clockText(); $("#clockring").style.setProperty("--p", timer.left / (timer.mins * 60) * 100); }
   if (timer.left) return;
@@ -520,7 +558,7 @@ const acts = {
   pref: b => { data.prefs[b.dataset.k] = b.dataset.v; look(); },
   look: b => { Object.assign(data.prefs, LOOKS[b.dataset.v]); look(); },
   resetLook: () => { data.prefs = { ...DEFAULTS }; look(); },
-  noPhoto: () => { data.photo = ""; }
+  noPhoto: () => { data.photo = ""; },\n  prayerLocate: () => loadPrayer(),\n  prayerRefresh: () => loadPrayer(),\n  prayerNotify: async () => { if (!prayerData.timings) return toast("Ambil jadwal sholat dulu."); if (!("Notification" in window)) return toast("Browser tidak mendukung notifikasi."); if (prayerData.reminders) { prayerData.reminders=false; savePrayer(); return; } const p=await Notification.requestPermission(); if(p==="granted"){prayerData.reminders=true;savePrayer();toast("Pengingat sholat diaktifkan.");} else toast("Izin notifikasi belum diberikan."); }
 };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]");
@@ -553,7 +591,7 @@ document.addEventListener("submit", e => {
   if (!f) return;
   e.preventDefault();
   const v = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
-  if (kind === "goal") {
+  if (kind === "ask") { return toast("AI Harianku belum terhubung. Koneksi AI akan disiapkan pada tahap berikutnya."); }\n  if (kind === "goal") {
     const goal = Math.round(Number(v.goal));
     if (!Number.isFinite(goal) || goal < 1 || goal > 100) return toast("Target harus antara 1 sampai 100 tugas.");
     data.weeklyGoal = goal;
@@ -644,9 +682,9 @@ addEventListener("pointermove", e => {
 const DOCK = [["home", "Beranda", "home"], ["tasks", "Tugas", "tasks"], ["habits", "Kebiasaan", "habits"], ["notes", "Catatan", "notes"], ["profile", "Profil", "user"]];
 const nav = $("#nav");
 nav.innerHTML = `<i class="ind"></i>` + DOCK.map(([k, l, i]) => `<a href="#${k}" data-r="${k}" aria-label="${l}" draggable="false">${icon(i)}<span>${l}</span></a>`).join("");
-const route = () => pages[location.hash.slice(1)] ? location.hash.slice(1) : "home";
+const route = () => location.hash.slice(1) === "today" ? "tasks" : (pages[location.hash.slice(1)] ? location.hash.slice(1) : "home");
 function placeDock() {
-  const r = route(), i = DOCK.findIndex(d => d[0] === ({ today: "home", focus: "home", trophy: "profile", settings: "profile", stats: "profile" }[r] || r)), ind = $(".ind", nav);
+  const r = route(), i = DOCK.findIndex(d => d[0] === ({ today: "home", focus: "home", trophy: "profile", settings: "profile", stats: "profile", prayer: "home", ask: "home", planner: "home" }[r] || r)), ind = $(".ind", nav);
   ind.style.left = `calc(6px + ${i} * (100% - 12px) / 5)`;
   $$("a", nav).forEach((a, n) => n === i ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 }
