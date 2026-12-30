@@ -471,7 +471,8 @@ function beat() {
   watch();
   const c = $("#now");
   if (c) c.textContent = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-  prayerReminderBeat();\n  if (!timer.end) return;
+  prayerReminderBeat();
+  if (!timer.end) return;
   timer.left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
   if ($("#clock")) { $("#clock").textContent = clockText(); $("#clockring").style.setProperty("--p", timer.left / (timer.mins * 60) * 100); }
   if (timer.left) return;
@@ -558,7 +559,10 @@ const acts = {
   pref: b => { data.prefs[b.dataset.k] = b.dataset.v; look(); },
   look: b => { Object.assign(data.prefs, LOOKS[b.dataset.v]); look(); },
   resetLook: () => { data.prefs = { ...DEFAULTS }; look(); },
-  noPhoto: () => { data.photo = ""; },\n  prayerLocate: () => loadPrayer(),\n  prayerRefresh: () => loadPrayer(),\n  prayerNotify: async () => { if (!prayerData.timings) return toast("Ambil jadwal sholat dulu."); if (!("Notification" in window)) return toast("Browser tidak mendukung notifikasi."); if (prayerData.reminders) { prayerData.reminders=false; savePrayer(); return; } const p=await Notification.requestPermission(); if(p==="granted"){prayerData.reminders=true;savePrayer();toast("Pengingat sholat diaktifkan.");} else toast("Izin notifikasi belum diberikan."); }
+  noPhoto: () => { data.photo = ""; },
+  prayerLocate: () => loadPrayer(),
+  prayerRefresh: () => loadPrayer(),
+  prayerNotify: async () => { if (!prayerData.timings) return toast("Ambil jadwal sholat dulu."); if (!("Notification" in window)) return toast("Browser tidak mendukung notifikasi."); if (prayerData.reminders) { prayerData.reminders=false; savePrayer(); return; } const p=await Notification.requestPermission(); if(p==="granted"){prayerData.reminders=true;savePrayer();toast("Pengingat sholat diaktifkan.");} else toast("Izin notifikasi belum diberikan."); }
 };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]");
@@ -591,7 +595,8 @@ document.addEventListener("submit", e => {
   if (!f) return;
   e.preventDefault();
   const v = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
-  if (kind === "ask") { return toast("AI Harianku belum terhubung. Koneksi AI akan disiapkan pada tahap berikutnya."); }\n  if (kind === "goal") {
+  if (kind === "ask") { return toast("AI Harianku belum terhubung. Koneksi AI akan disiapkan pada tahap berikutnya."); }
+  if (kind === "goal") {
     const goal = Math.round(Number(v.goal));
     if (!Number.isFinite(goal) || goal < 1 || goal > 100) return toast("Target harus antara 1 sampai 100 tugas.");
     data.weeklyGoal = goal;
