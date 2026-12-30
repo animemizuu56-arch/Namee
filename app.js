@@ -350,7 +350,7 @@ const pages = {
   prayer() {
     const p = prayerData, names = [["Fajr","Subuh"],["Dhuhr","Dzuhur"],["Asr","Ashar"],["Maghrib","Maghrib"],["Isha","Isya"]];
     const times = p?.timings || {};
-    const ready = names.every(([k]) => /^\\d{2}:\\d{2}/.test(times[k] || ""));
+    const ready = p?.date === day() && names.every(([k]) => /^\\d{2}:\\d{2}/.test(times[k] || ""));
     const next = ready ? names.map(([k,n]) => ({name:n,time:times[k].slice(0,5)})).find(x => x.time > new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})) || null : null;
     return `${title("bell", 1, "Pengingat Sholat")}
       <section class="card glass hp-prayer-hero"><span class="sub">JADWAL HARI INI</span><h2>${nice(day(), {weekday:"long",day:"numeric",month:"long"})}</h2><p>${p?.label ? esc(p.label) : "Lokasi belum dipilih"}</p>
@@ -360,7 +360,7 @@ const pages = {
       <section class="card glass"><h2>Notifikasi sholat</h2><p class="sub">Pengingat akan muncul saat Harianku terbuka atau berjalan di latar belakang. Izin notifikasi diperlukan.</p><button class="btn ${p?.reminders ? "" : "main"}" data-act="prayerNotify">${p?.reminders ? "Pengingat aktif · Matikan" : "Aktifkan pengingat"}</button></section>`;
   },
   ask() {
-    return `${title("chat", 5, "Tanya Harianku")}<section class="card glass hp-ask-intro"><span class="sub">ASISTEN HARIANKU</span><h2>Tempat bertanya dan menyusun rencana.</h2><p>AI akan membantu memahami tugas, kebiasaan, jadwal, dan progresmu. Koneksi AI belum diaktifkan; nanti kita sambungkan setelah layanan dan pengaturannya siap.</p><span class="hp-status">AI belum terhubung</span></section><section class="card glass"><h2>Yang akan bisa kamu tanyakan</h2><div class="hp-ask-suggestions"><span>Susun jadwal belajar hari ini</span><span>Bantu prioritaskan tugasku</span><span>Evaluasi progres minggu ini</span><span>Buat rencana agar lebih konsisten</span></div></section>`;
+    return `${title("chat", 5, "Tanya Harianku")}<section class="card glass hp-ask-intro"><span class="sub">ASISTEN HARIANKU</span><h2>Tempat bertanya dan menyusun rencana.</h2><p>AI akan membantu memahami tugas, kebiasaan, jadwal, dan progresmu. Koneksi AI belum diaktifkan; nanti kita sambungkan setelah layanan dan pengaturannya siap.</p><span class="hp-status">AI belum terhubung</span></section><section class="card glass hp-chat-preview"><div class="hp-chat-bubble">Halo! Aku Tanya Harianku. Setelah AI tersambung, aku bisa bantu menyusun jadwal dan memahami progresmu.</div><div class="hp-chat-disabled">AI belum dihubungkan. Kolom chat akan aktif setelah koneksi AI disiapkan.</div><div class="hp-chat-compose"><input disabled aria-label="Pesan untuk Tanya Harianku" placeholder="Tanya sesuatu..."><button class="btn" disabled>Kirim</button></div></section><section class="card glass"><h2>Contoh pertanyaan</h2><div class="hp-ask-suggestions"><span>Susun jadwal belajar hari ini</span><span>Bantu prioritaskan tugasku</span><span>Evaluasi progres minggu ini</span><span>Buat rencana agar lebih konsisten</span></div></section>`;
   },
   habits() {
     const monday = shift(day(), -((new Date().getDay() + 6) % 7)), week = [0, 1, 2, 3, 4, 5, 6].map(n => shift(monday, n));
@@ -562,7 +562,7 @@ const acts = {
   noPhoto: () => { data.photo = ""; },
   prayerLocate: () => loadPrayer(),
   prayerRefresh: () => loadPrayer(),
-  prayerNotify: async () => { if (!prayerData.timings) return toast("Ambil jadwal sholat dulu."); if (!("Notification" in window)) return toast("Browser tidak mendukung notifikasi."); if (prayerData.reminders) { prayerData.reminders=false; savePrayer(); return; } const p=await Notification.requestPermission(); if(p==="granted"){prayerData.reminders=true;savePrayer();toast("Pengingat sholat diaktifkan.");} else toast("Izin notifikasi belum diberikan."); }
+  prayerNotify: async () => { if (!prayerData.timings) return toast("Ambil jadwal sholat dulu."); if (!("Notification" in window)) return toast("Browser tidak mendukung notifikasi."); if (prayerData.reminders) { prayerData.reminders=false; savePrayer(); return; } const p=await Notification.requestPermission(); if(p==="granted"){prayerData.reminders=true;savePrayer();toast("Pengingat sholat diaktifkan.");render();} else {toast("Izin notifikasi belum diberikan.");render();} }
 };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]");
