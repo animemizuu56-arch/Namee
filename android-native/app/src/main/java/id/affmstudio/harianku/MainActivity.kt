@@ -96,6 +96,21 @@ private fun HariankuApp() {
             "Tugas" -> SimpleScreen("Tugas", "Semua tugasmu tersusun dalam satu daftar.", Icons.Outlined.CheckCircleOutline, Modifier.padding(padding))
             "Planner" -> SimpleScreen("Planner", "Atur agenda dan jadwal harian.", Icons.Outlined.CalendarMonth, Modifier.padding(padding))
             "Catatan" -> SimpleScreen("Catatan", "Simpan ide dan hal penting.", Icons.Outlined.EditNote, Modifier.padding(padding))
+            else -> SimpleScreen(
+                selected,
+                when (selected) {
+                    "Kebiasaan" -> "Bangun rutinitas yang ingin kamu jaga."
+                    "Fokus" -> "Atur sesi fokus dan waktu istirahat."
+                    "Pengingat Sholat" -> "Lihat jadwal sholat dan atur pengingat."
+                    "Tanya Harianku" -> "Asisten untuk membantu mengelola aktivitas."
+                    "Statistik" -> "Pantau perkembangan produktivitasmu."
+                    "Trophy" -> "Lihat pencapaian yang sudah kamu kumpulkan."
+                    "Profil" -> "Atur informasi dan preferensi akun."
+                    else -> "Ruang fitur Harianku."
+                },
+                Icons.Outlined.Apps,
+                Modifier.padding(padding)
+            )
         }
     }
 }
