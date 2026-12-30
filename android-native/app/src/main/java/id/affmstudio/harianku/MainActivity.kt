@@ -1,313 +1,453 @@
 package id.affmstudio.harianku
 
+import android.Manifest
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.CalendarContract
+import android.provider.Settings as AndroidSettings
+import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import dev.chrisbanes.haze.*
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
-private val Ink = Color(0xFF182235)
-private val Muted = Color(0xFF778196)
-private val Accent = Color(0xFF6755D9)
-private val Canvas = Color(0xFFF3F4F8)
-private val GlassLine = Color.White.copy(alpha = .9f)
+interface Platform {
+    fun pickPhoto()
+    fun exportBackup()
+    fun importBackup()
+    fun exportStats()
+    fun askNotify()
+    fun addToCalendar(t: Task)
+}
+val LocalPlatform = staticCompositionLocalOf<Platform> { error("platform") }
 
-class MainActivity : ComponentActivity() {
+@Composable
+fun rememberPhoto(data: String): ImageBitmap? = remember(data) {
+    runCatching {
+        val bytes = Base64.decode(data.substringAfter(','), Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size).asImageBitmap()
+    }.getOrNull()
+}
+
+class MainActivity : ComponentActivity(), Platform {
+    private var pendingText = ""
+    private var restore by mutableStateOf<AppData?>(null)
+
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { H.chime(); notifyUser(this, "Notifikasi aktif", "Kamu diingatkan 5 menit sebelum tugas berakhir.", "test"); H.reschedule() }
+        else H.say("Notifikasi diblokir. Izinkan lewat pengaturan aplikasi di HP.")
+    }
+    private val photo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let(::usePhoto) }
+    private val saveJson = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(::write) }
+    private val saveCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(::write) }
+    private val open = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::read) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { HariankuTheme { HariankuApp() } }
+        H.init(this)
+        H.reschedule()
+        pendingText = savedInstanceState?.getString("pending") ?: ""
+        setContent {
+            CompositionLocalProvider(LocalPlatform provides this) {
+                Root()
+                restore?.let { next ->
+                    Confirm("Pulihkan cadangan ini? Data Harianku saat ini akan diganti. Simpan cadangan terbaru dulu jika masih dibutuhkan.",
+                        { restore = null }) { restore = null; H.restore(next) }
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null && !canNotify(this) && H.data.tasks.any { it.time.isNotEmpty() && it.done.isEmpty() })
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("pending", pendingText)
+    }
+
+    override fun pickPhoto() = photo.launch("image/*")
+
+    override fun askNotify() {
+        if (Build.VERSION.SDK_INT >= 33 && shouldAsk()) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName))
+    }
+    private fun shouldAsk(): Boolean {
+        val store = getSharedPreferences("harianku", MODE_PRIVATE)
+        val first = !store.getBoolean("asked", false)
+        store.edit().putBoolean("asked", true).apply()
+        return first || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun exportBackup() {
+        pendingText = JSONObject().put("app", "Harianku").put("formatVersion", 2).put("exportedAt", Instant.now().toString())
+            .put("data", H.data.toJson()).toString(2)
+        saveJson.launch("Harianku-cadangan-${today()}.json")
+    }
+    override fun exportStats() {
+        val rows = mutableListOf(listOf("Tanggal", "Tugas selesai", "Kebiasaan selesai", "Fokus (menit)"))
+        for (i in 29 downTo 0) {
+            val d = shift(today(), -i)
+            val v = H.data.activityFor(d)
+            rows.add(listOf(d, "${v.tasks}", "${v.habits}", jsNum(v.focus)))
+        }
+        pendingText = "\uFEFF" + rows.joinToString("\r\n") { row -> row.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" } }
+        saveCsv.launch("Harianku-statistik-${today()}.csv")
+    }
+    override fun importBackup() = open.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+
+    private fun write(uri: Uri) {
+        runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(pendingText.toByteArray()) } }
+            .onSuccess { H.say("File disimpan.") }.onFailure { H.say("Gagal menyimpan file.") }
+    }
+    private fun read(uri: Uri) {
+        runCatching {
+            val text = contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }.removePrefix("\uFEFF")
+            val raw = JSONObject(text)
+            val payload = if (raw.optString("app") == "Harianku" && raw.has("formatVersion")) raw.getJSONObject("data") else raw
+            require(payload.optJSONArray("tasks") != null && payload.optJSONArray("notes") != null && payload.optJSONArray("habits") != null)
+            parseData(payload)
+        }.onSuccess { restore = it }.onFailure { H.say("File itu bukan cadangan Harianku.") }
+    }
+
+    /* shrink to a small square, same format as the web */
+    private fun usePhoto(uri: Uri) {
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val opts = BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 512) }
+            val img = contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, opts) }!!
+            val s = minOf(img.width, img.height)
+            val out = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            AndroidCanvas(out).drawBitmap(img, Rect((img.width - s) / 2, (img.height - s) / 2, (img.width + s) / 2, (img.height + s) / 2),
+                Rect(0, 0, 256, 256), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+            H.update(H.data.copy(photo = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)))
+        }.onFailure { H.say("Foto itu tidak bisa dibaca.") }
+    }
+
+    override fun addToCalendar(t: Task) {
+        val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, t.title)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, t.end())
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, t.end() + 60_000)
+        runCatching { startActivity(intent) }.onFailure { H.say("Aplikasi kalender tidak ditemukan.") }
     }
 }
 
 @Composable
-private fun HariankuTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Accent, onPrimary = Color.White,
-            background = Canvas, surface = Color.White,
-            onSurface = Ink, onBackground = Ink,
-            secondary = Color(0xFF4F8B82)
-        ),
-        content = content
-    )
+private fun Root() {
+    val pal = palette(H.data.prefs, isSystemInDarkTheme())
+    val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
+    SideEffect {
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = !pal.dark
+            isAppearanceLightNavigationBars = !pal.dark
+        }
+    }
+    LaunchedEffect(Unit) { while (true) { H.beat(); delay(500) } }
+    BackHandler(enabled = H.route != "home") { H.go("home") }
+    CompositionLocalProvider(LocalPal provides pal) {
+        val haze = remember { HazeState() }
+        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(Modifier.fillMaxSize().background(pal.paper)) {
+            Box(Modifier.fillMaxSize().hazeSource(haze).background(pal.paper)) {
+                Ambient()
+                key(H.route) { Page(H.route, top, bottom) }
+            }
+            Bar(haze, Modifier.align(Alignment.TopCenter).padding(top = top + 8.dp, start = 10.dp, end = 10.dp))
+            Dock(haze, Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = bottom + 10.dp))
+            ToastView(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = bottom + 110.dp))
+            H.pops.forEach { key(it.id) { PopView(it) } }
+        }
+        H.editNote?.let { key(it) { NoteSheet(it) } }
+        H.editTask?.let { key(it) { TaskSheet(it) } }
+    }
 }
 
-private data class Feature(
-    val title: String, val subtitle: String,
-    val icon: ImageVector, val tint: Color, val route: String
+@Composable
+private fun Ambient() {
+    val pal = LocalPal.current
+    val bg = H.data.prefs.bg
+    Canvas(Modifier.fillMaxSize()) {
+        if (bg == "grid") {
+            val step = 32.dp.toPx()
+            val w = 1.dp.toPx()
+            var x = 0f
+            while (x < size.width) { drawRect(pal.grid, Offset(x, 0f), androidx.compose.ui.geometry.Size(w, size.height)); x += step }
+            var y = 0f
+            while (y < size.height) { drawRect(pal.grid, Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, w)); y += step }
+        } else if (bg == "aurora") {
+            val m = maxOf(size.width, size.height)
+            fun blob(center: Offset, color: Color, stop: Float) =
+                drawCircle(Brush.radialGradient(0f to color, stop to color.copy(alpha = 0f), center = center, radius = m * .707f), m / 2, center)
+            blob(Offset(0f, -.05f * m), pal.accent.copy(alpha = .45f), .6f)
+            blob(Offset(size.width + .15f * m, .5f * m), Color(255, 86, 160).copy(alpha = .32f), .58f)
+            blob(Offset(.1f * m, size.height + .15f * m), Color(34, 211, 238).copy(alpha = .32f), .58f)
+        }
+    }
+}
+
+@Composable
+private fun Page(route: String, top: Dp, bottom: Dp) {
+    val pal = LocalPal.current
+    val shown = remember { Animatable(if (pal.reduced) 1f else 0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(420, easing = CubicBezierEasing(.2f, .9f, .25f, 1.15f))) }
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .graphicsLayer {
+                    val t = shown.value
+                    alpha = t.coerceIn(0f, 1f); scaleX = .93f + .07f * t; scaleY = scaleX
+                    translationY = 16.dp.toPx() * (1 - t)
+                }
+                .padding(start = 14.dp, end = 14.dp, top = top + 80.dp, bottom = bottom + 130.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) { Screen(route) }
+    }
+}
+
+private fun frosted(pal: Pal, alpha: Float) = HazeStyle(
+    backgroundColor = pal.paper, tints = listOf(HazeTint(Color.White.copy(alpha = alpha))),
+    blurRadius = pal.blur.dp, noiseFactor = 0f,
+    fallbackTint = HazeTint(pal.paper.copy(alpha = .93f))
 )
 
 @Composable
-private fun HariankuApp() {
-    val context = LocalContext.current
-    val tasks = remember {
-        mutableStateListOf<HariankuTask>().apply { addAll(TaskStore.load(context)) }
-    }
-    var page by remember { mutableStateOf("Beranda") }
-
-    fun save() = TaskStore.save(context, tasks.toList())
-    fun add(title: String) {
-        if (title.isNotBlank()) {
-            tasks.add(0, HariankuTask(System.currentTimeMillis(), title.trim()))
-            save()
-        }
-    }
-    fun toggle(task: HariankuTask) {
-        val i = tasks.indexOfFirst { it.id == task.id }
-        if (i >= 0) { tasks[i] = tasks[i].copy(completed = !tasks[i].completed); save() }
-    }
-    fun delete(task: HariankuTask) { tasks.removeAll { it.id == task.id }; save() }
-
-    val nav = listOf(
-        Triple("Beranda", Icons.Outlined.Home, 0),
-        Triple("Tugas", Icons.Outlined.CheckCircleOutline, 1),
-        Triple("Planner", Icons.Outlined.CalendarMonth, 2),
-        Triple("Catatan", Icons.Outlined.EditNote, 3)
-    )
-    Scaffold(
-        containerColor = Canvas,
-        bottomBar = {
-            NavigationBar(containerColor = Color.White.copy(alpha = .97f), tonalElevation = 0.dp) {
-                nav.forEach { (name, icon, _) ->
-                    NavigationBarItem(
-                        selected = page == name, onClick = { page = name },
-                        icon = { Icon(icon, name) }, label = { Text(name, fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Accent, selectedTextColor = Accent,
-                            indicatorColor = Accent.copy(alpha = .1f),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
-                        )
-                    )
-                }
-            }
-        }
-    ) { inset ->
-        when (page) {
-            "Beranda" -> HomeScreen(Modifier.padding(inset), tasks) { page = it }
-            "Tugas" -> TaskScreen(Modifier.padding(inset), tasks, ::add, ::toggle, ::delete)
-            "Planner" -> SimpleScreen("Planner", "Rencanakan agenda dan jadwal pentingmu.", Icons.Outlined.CalendarMonth, Modifier.padding(inset))
-            "Catatan" -> SimpleScreen("Catatan", "Simpan ide dan hal penting di satu tempat.", Icons.Outlined.EditNote, Modifier.padding(inset))
-            else -> SimpleScreen(
-                page,
-                when (page) {
-                    "Kebiasaan" -> "Bangun rutinitas yang ingin kamu jaga."
-                    "Fokus" -> "Atur sesi fokus dan waktu istirahat."
-                    "Pengingat Sholat" -> "Jadwal sholat dan pengingat harian."
-                    "Tanya Harianku" -> "Asisten untuk membantu mengatur aktivitasmu."
-                    "Statistik" -> "Pantau perkembangan dan konsistensimu."
-                    "Trophy" -> "Lihat pencapaian yang sudah kamu kumpulkan."
-                    "Profil" -> "Atur informasi dan preferensi aplikasi."
-                    else -> "Ruang fitur Harianku."
-                }, Icons.Outlined.Apps, Modifier.padding(inset)
-            )
-        }
-    }
+private fun Modifier.floating(haze: HazeState, lightAlpha: Float): Modifier {
+    val pal = LocalPal.current
+    return this
+        .boxShadow(if (pal.dark) Color.Black.copy(alpha = .8f) else Color(20, 30, 80).copy(alpha = .4f), 18.dp, 36.dp, (-24).dp, 99.dp)
+        .clip(CircleShape)
+        .hazeEffect(haze, frosted(pal, if (pal.dark) .09f else lightAlpha))
+        .border(1.dp, if (pal.dark) Color.White.copy(alpha = .14f) else pal.line, CircleShape)
+        .topShine(Color.White.copy(alpha = pal.shine * (if (pal.dark) .5f else 1f)), 99.dp)
 }
 
 @Composable
-private fun HomeScreen(modifier: Modifier, tasks: List<HariankuTask>, open: (String) -> Unit) {
-    val features = listOf(
-        Feature("Kebiasaan", "Bangun rutinitas", Icons.Outlined.Repeat, Color(0xFF398B78), "Kebiasaan"),
-        Feature("Fokus", "Jaga konsentrasi", Icons.Outlined.Timer, Color(0xFF497BC7), "Fokus"),
-        Feature("Pengingat Sholat", "Jadwal dan pengingat", Icons.Outlined.NotificationsNone, Color(0xFFB47B37), "Pengingat Sholat"),
-        Feature("Tanya Harianku", "Asisten produktivitas", Icons.Outlined.AutoAwesome, Accent, "Tanya Harianku"),
-        Feature("Statistik", "Lihat perkembangan", Icons.Outlined.Insights, Color(0xFF4F8B82), "Statistik"),
-        Feature("Trophy", "Pencapaianmu", Icons.Outlined.EmojiEvents, Color(0xFFB47B37), "Trophy")
-    )
-    val done = tasks.count { it.completed }
-    val progress = if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size
-    val date = SimpleDateFormat("EEEE, d MMMM", Locale("id", "ID")).format(Date())
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(17.dp)
+private fun Bar(haze: HazeState, modifier: Modifier) {
+    val pal = LocalPal.current
+    val clock = remember(H.now / 1000) { LocalTime.now().format(DateTimeFormatter.ofPattern("HH.mm")) }
+    Box(modifier.widthIn(max = 720.dp).fillMaxWidth().floating(haze, pal.glassA).padding(start = 16.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)) {
+        T(clock, 16.8f, 700, modifier = Modifier.align(Alignment.CenterStart), family = Grotesk)
+        T("Harianku", 16.8f, 700, modifier = Modifier.align(Alignment.Center).press { H.go("home") }, family = Grotesk)
+        Pill("${H.data.total()}", Modifier.align(Alignment.CenterEnd)) { H.go("trophy") }
+    }
+}
+
+private val DOCK = listOf(Triple("home", "Beranda", "home"), Triple("tasks", "Tugas", "tasks"), Triple("habits", "Kebiasaan", "habits"),
+    Triple("notes", "Catatan", "notes"), Triple("profile", "Profil", "user"))
+
+/* slide a finger across the dock: the glass blob follows, release to open */
+@Composable
+private fun Dock(haze: HazeState, modifier: Modifier) {
+    val pal = LocalPal.current
+    val parent = mapOf("today" to "home", "focus" to "home", "trophy" to "profile", "settings" to "profile", "stats" to "profile")
+    val current = DOCK.indexOfFirst { it.first == (parent[H.route] ?: H.route) }.coerceAtLeast(0)
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val labels = H.data.prefs.labels == "show"
+    BoxWithConstraints(modifier.widthIn(max = 480.dp).fillMaxWidth().floating(haze, .5f)
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val pad = 6.dp.toPx()
+                val cell = (size.width - 2 * pad) / 5
+                var x = down.position.x
+                var dragging = false
+                var change = down
+                while (change.pressed) {
+                    change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    x = change.position.x
+                    if (dragging || kotlin.math.abs(x - down.position.x) > 10.dp.toPx()) {
+                        dragging = true; drag = x; change.consume()
+                    }
+                }
+                drag = null
+                H.go(DOCK[((x - pad) / cell).toInt().coerceIn(0, 4)].first)
+            }
+        }.padding(6.dp)
     ) {
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("HARIANKU", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text("Beranda", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text(date.replaceFirstChar { it.uppercase() }, color = Muted, fontSize = 12.sp)
-            }
-            Surface(shape = CircleShape, color = Color.White.copy(alpha = .75f), border = BorderStroke(1.dp, GlassLine)) {
-                IconButton(onClick = { open("Profil") }) { Icon(Icons.Outlined.PersonOutline, "Profil", tint = Ink) }
-            }
-        }
-        Surface(shape = RoundedCornerShape(26.dp), color = Ink, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(21.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text("RITME HARI INI", color = Color(0xFFBFC7D8), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
-                Text("Sedikit demi sedikit,\njadi lebih konsisten.", color = Color.White, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = .18f))) {
-                        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(Color(0xFFB9AEFF)))
-                    }
-                    Spacer(Modifier.width(11.dp))
-                    Text("$done dari ${tasks.size}", color = Color.White, fontSize = 12.sp)
-                }
-                TextButton(onClick = { open("Tugas") }, contentPadding = PaddingValues(0.dp)) {
-                    Text("Buka daftar tugas  →", color = Color(0xFFD8D2FF), fontWeight = FontWeight.SemiBold)
+        val cell = maxWidth / 5
+        val density = LocalDensity.current
+        val rest by animateDpAsState(cell * current.toFloat(),
+            if (pal.reduced) snap() else spring(dampingRatio = .65f, stiffness = 300f), label = "dock")
+        val x = drag?.let { with(density) { it.toDp() } - 6.dp - cell / 2 }?.coerceIn(0.dp, cell * 4f) ?: rest
+        val grow by animateFloatAsState(if (drag != null) 1f else 0f, label = "grow")
+        Box(
+            Modifier.offset(x = x).size(cell, 56.dp).graphicsLayer { scaleX = 1f + .14f * grow; scaleY = 1f + .2f * grow }
+                .boxShadow(Color(20, 30, 80).copy(alpha = .4f), 8.dp, 16.dp, (-10).dp, 99.dp)
+                .clip(CircleShape)
+                .background(cssGradient(160f, Color.White.copy(alpha = if (pal.dark) .24f else .95f), Color.White.copy(alpha = if (pal.dark) .1f else .55f)))
+                .border(1.dp, if (pal.dark) Color.Transparent else pal.line, CircleShape)
+                .topShine(Color.White.copy(alpha = if (pal.dark) .4f else 1f), 99.dp)
+        )
+        Row {
+            DOCK.forEachIndexed { i, (_, label, icon) ->
+                val color = if (i == current) pal.ink else pal.muted
+                Column(Modifier.width(cell).height(56.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+                    Ico(icon, 22.dp, color)
+                    if (labels) T(label, 10.6f, 700, color, lines = 1)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Ruang kerjamu", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
-            Text("6 fitur", fontSize = 12.sp, color = Muted)
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-            userScrollEnabled = false, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(features) { f -> GlassPanel(Modifier.fillMaxWidth().height(112.dp).clickable { open(f.route) }) {
-                Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(f.tint.copy(alpha = .11f)), contentAlignment = Alignment.Center) {
-                        Icon(f.icon, null, tint = f.tint, modifier = Modifier.size(19.dp))
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(f.title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(f.subtitle, color = Muted, fontSize = 10.sp)
-                    }
-                }
-            } }
-        }
-        GlassPanel {
-            Row(Modifier.fillMaxWidth().clickable { open("Planner") }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CalendarToday, null, tint = Accent)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Agenda berikutnya", fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text("Buka planner untuk mengatur jadwal", color = Muted, fontSize = 12.sp)
-                }
-                Icon(Icons.Outlined.ChevronRight, null, tint = Muted)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-private fun TaskScreen(
-    modifier: Modifier, tasks: List<HariankuTask>,
-    add: (String) -> Unit, toggle: (HariankuTask) -> Unit, delete: (HariankuTask) -> Unit
-) {
-    var draft by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("Semua") }
-    val shown = tasks.filter { when (filter) { "Belum" -> !it.completed; "Selesai" -> it.completed; else -> true } }
-    val done = tasks.count { it.completed }
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("HARIANKU", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Text("Tugas", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text("Satu langkah kecil tetap sebuah kemajuan.", color = Muted, fontSize = 13.sp)
+private fun ToastView(modifier: Modifier) {
+    val pal = LocalPal.current
+    val t = H.toast ?: return
+    Row(modifier.clip(RoundedCornerShape(99.dp)).background(pal.ink).padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        T(t.text, 14.4f, 700, pal.paper, Modifier.weight(1f, fill = false))
+        t.undo?.let { undo ->
+            T("Urungkan", 14.4f, 800, pal.paper, Modifier.press { H.toast = null; undo() }.padding(vertical = 6.dp), underline = true)
         }
-        GlassPanel {
-            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Progres tugas", color = Ink, fontWeight = FontWeight.SemiBold)
-                        Text("$done dari ${tasks.size} tugas selesai", color = Muted, fontSize = 12.sp)
-                    }
-                    Text(if (tasks.isEmpty()) "—" else "${done * 100 / tasks.size}%", color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-                LinearProgressIndicator(
-                    progress = { if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                    color = Accent, trackColor = Accent.copy(alpha = .1f)
-                )
+    }
+}
+
+/* the +30 trophy that flies up from the button */
+@Composable
+private fun PopView(p: Pop) {
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(1100, easing = LinearOutSlowInEasing)) }
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val c = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(c.width, c.height) {
+                val x = (p.at.x - c.width / 2).roundToInt().coerceIn(0, maxOf(0, constraints.maxWidth - c.width))
+                c.place(x - 0, (p.at.y - c.height / 2).roundToInt())
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Tulis tugas baru", fontSize = 13.sp) },
-                singleLine = true, shape = RoundedCornerShape(16.dp)
+    ) {
+        Box(Modifier.graphicsLayer {
+            val v = t.value
+            val d = density
+            alpha = if (v < .25f) v * 4 else 1 - (v - .25f) / .75f
+            val s = if (v < .25f) .4f + 3.2f * v else 1.2f - .2f * (v - .25f) / .75f
+            scaleX = s; scaleY = s
+            translationY = -d * if (v < .25f) 104f * v else 26f + 64f * (v - .25f) / .75f
+            rotationY = 360f * v
+        }) { Pill("+${p.points}") {} }
+    }
+}
+
+@Composable
+private fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val pal = LocalPal.current
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().imePadding().systemBarsPadding().pointerInput(Unit) {
+            androidx.compose.foundation.gestures.detectTapGestures { onClose() }
+        }, contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().clip(pal.glassShape).background(pal.paper)
+                    .border(1.dp, pal.line, pal.glassShape)
+                    .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures { } }
+                    .verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = content
             )
-            FilledIconButton(
-                onClick = { add(draft); draft = "" }, enabled = draft.isNotBlank(),
-                modifier = Modifier.size(52.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Accent)
-            ) { Icon(Icons.Outlined.Add, "Tambah tugas") }
         }
+    }
+}
+
+@Composable
+private fun Confirm(text: String, onCancel: () -> Unit, onOk: () -> Unit) {
+    CompositionLocalProvider(LocalPal provides palette(H.data.prefs, isSystemInDarkTheme())) {
+        Sheet(onCancel) {
+            T(text)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn("Batal", Modifier.weight(1f)) { onCancel() }
+                Btn("Oke", Modifier.weight(1f), Kind.Main) { onOk() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteSheet(id: String) {
+    val start = remember { H.data.notes.find { it.id == id } ?: Note(uid(), "", "", false, System.currentTimeMillis()) }
+    var note by remember { mutableStateOf(start) }
+    fun keep(next: Note) { note = next.copy(at = System.currentTimeMillis()); H.putNote(note) }
+    Sheet({ H.editNote = null }) {
+        Field(note.title, { keep(note.copy(title = it)) }, "Judul", Modifier.fillMaxWidth(), max = 120)
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        Field(note.body, { keep(note.copy(body = it)) }, "Tulis di sini", Modifier.fillMaxWidth().heightIn(max = screen * .5f),
+            lines = 99, minHeight = screen * .38f, max = 20000)
+        Select(if (note.pin) "1" else "", listOf("" to "Tidak disematkan", "1" to "Sematkan di atas")) { keep(note.copy(pin = it == "1")) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Semua", "Belum", "Selesai").forEach { option ->
-                FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) }, shape = RoundedCornerShape(50.dp))
-            }
-        }
-        if (shown.isEmpty()) {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.Checklist, null, tint = Accent, modifier = Modifier.size(34.dp))
-                    Text(if (tasks.isEmpty()) "Belum ada tugas" else "Tidak ada tugas di kategori ini", color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text(if (tasks.isEmpty()) "Tambahkan satu hal yang ingin kamu selesaikan." else "Coba pilih kategori lainnya.", color = Muted, fontSize = 12.sp)
-                }
-            }
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(shown, key = { it.id }) { task ->
-                    GlassPanel {
-                        Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = 7.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = task.completed, onCheckedChange = { toggle(task) }, colors = CheckboxDefaults.colors(checkedColor = Accent))
-                            Text(task.title, Modifier.weight(1f), color = if (task.completed) Muted else Ink, fontSize = 14.sp, textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None)
-                            IconButton(onClick = { delete(task) }) { Icon(Icons.Outlined.DeleteOutline, "Hapus tugas", tint = Muted) }
-                        }
-                    }
-                }
-            }
+            Btn("Hapus", Modifier.weight(1f), Kind.Danger) { H.editNote = null; H.removeNote(note.id) }
+            Btn("Selesai", Modifier.weight(1f), Kind.Main) { H.editNote = null }
         }
     }
 }
 
 @Composable
-private fun GlassPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = modifier, color = Color.White.copy(alpha = .78f),
-        shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, GlassLine),
-        shadowElevation = 2.dp
-    ) {
-        Column(Modifier.fillMaxWidth()) { content() }
+private fun TaskSheet(id: String) {
+    val task = remember { H.data.tasks.find { it.id == id } } ?: return
+    val platform = LocalPlatform.current
+    var title by remember { mutableStateOf(task.title) }
+    var due by remember { mutableStateOf(task.due) }
+    var time by remember { mutableStateOf(task.time) }
+    var high by remember { mutableStateOf(if (task.high) "1" else "") }
+    var repeat by remember { mutableStateOf(task.repeat) }
+    fun save(calendar: Boolean) {
+        val current = H.data.tasks.find { it.id == id }
+        H.editTask = null
+        if (current == null) return
+        val next = current.copy(title = title.trim().ifEmpty { current.title }, due = due.ifEmpty { if (time.isNotEmpty()) today() else "" },
+            time = time, high = high == "1", repeat = repeat)
+        if (!H.saveTask(next) || !calendar) return
+        if (next.due.isNotEmpty()) platform.addToCalendar(next) else H.say("Isi tanggal atau jam dulu.")
     }
-}
-
-@Composable
-private fun SimpleScreen(title: String, description: String, icon: ImageVector, modifier: Modifier) {
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("HARIANKU", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        Text(title, color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        GlassPanel {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(icon, null, tint = Accent, modifier = Modifier.size(28.dp))
-                Text(description, color = Muted, fontSize = 14.sp)
-                Text("Bagian ini akan diaktifkan pada tahap berikutnya.", color = Ink, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-            }
+    Sheet({ H.editTask = null }) {
+        Field(title, { title = it }, "Nama tugas", Modifier.fillMaxWidth())
+        DateBox(due) { due = it }
+        TimeBox(time) { time = it }
+        Btn("Pasang alarm di kalender HP", Modifier.fillMaxWidth(), icon = "bell") { save(true) }
+        Select(high, listOf("" to "Biasa", "1" to "Penting")) { high = it }
+        Select(repeat, listOf("" to "Sekali", "daily" to "Tiap hari", "weekly" to "Tiap minggu")) { repeat = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn("Hapus", Modifier.weight(1f), Kind.Danger, pad = 8.dp) { H.editTask = null; H.removeTask(id) }
+            Btn("Batal", Modifier.weight(1f), pad = 8.dp) { H.editTask = null }
+            Btn("Simpan", Modifier.weight(1f), Kind.Main, pad = 8.dp) { save(false) }
         }
     }
 }

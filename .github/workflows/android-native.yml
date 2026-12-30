@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  debug-apk:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -22,11 +22,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Build debug APK
-        run: gradle -p android-native :app:assembleDebug
+      - name: Build APK
+        run: gradle -p android-native :app:assembleRelease
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: harianku-native-debug
-          path: android-native/app/build/outputs/apk/debug/app-debug.apk
+          name: harianku-native-apk
+          path: android-native/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
