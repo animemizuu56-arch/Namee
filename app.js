@@ -260,7 +260,7 @@ const ring = (pct, inner, cls = "", extra = "") => `<div class="ring ${cls}" sty
 
 /* ---------- apps ---------- */
 let filter = "open", query = "", tab = "notes", month = day().slice(0, 7);
-const APPS = [["tasks", "Tugas", "tasks", 4], ["habits", "Kebiasaan", "habits", 1], ["notes", "Catatan", "notes", 2], ["focus", "Fokus", "focus", 3], ["planner", "Planner", "today", 0], ["prayer", "Pengingat Sholat", "bell", 1], ["ask", "Tanya Harianku", "chat", 5], ["trophy", "Trophy", "trophy", 7], ["profile", "Profil", "user", 5], ["settings", "Pengaturan", "sliders", 6], ["stats", "Statistik", "chart", 5]];
+const APPS = [["tasks", "Tugas", "tasks", 4], ["habits", "Kebiasaan", "habits", 1], ["notes", "Catatan", "notes", 2], ["focus", "Fokus", "focus", 3], ["prayer", "Pengingat Sholat", "bell", 1], ["ask", "Tanya Harianku", "chat", 5], ["trophy", "Trophy", "trophy", 7], ["profile", "Profil", "user", 5], ["settings", "Pengaturan", "sliders", 6], ["stats", "Statistik", "chart", 5]];
 const BADGES = [
   ["Langkah awal", "1 tugas selesai", "tasks", 4, s => s.tasks >= 1], ["Si rajin", "10 tugas selesai", "tasks", 0, s => s.tasks >= 10], ["Mesin tugas", "50 tugas selesai", "tasks", 3, s => s.tasks >= 50],
   ["Mulai panas", "3 hari beruntun", "flame", 2, s => s.best >= 3], ["Seminggu penuh", "7 hari beruntun", "flame", 3, s => s.best >= 7], ["Tak terhentikan", "30 hari beruntun", "flame", 4, s => s.best >= 30],
