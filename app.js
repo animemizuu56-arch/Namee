@@ -34,7 +34,7 @@ const nice = (key, opt = { day: "numeric", month: "short" }) => new Date(key + "
 const str = (v, n) => String(v ?? "").slice(0, n);
 const isDay = v => {
   if (typeof v !== "string") return false;
-  const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(v);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;
   const y = Number(m[1]), month = Number(m[2]), date = Number(m[3]);
   const parsed = new Date(0);
