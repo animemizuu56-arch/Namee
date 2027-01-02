@@ -133,7 +133,8 @@ fun Ico(name: String, size: Dp = 20.dp, color: Color = LocalPal.current.ink, wid
 /* ---------- CSS-like painting ---------- */
 
 /** CSS linear-gradient(deg, ...) */
-fun cssGradient(deg: Float, vararg colors: Color): Brush = object : ShaderBrush() {
+fun cssGradient(deg: Float, first: Color, second: Color, third: Color? = null): Brush = object : ShaderBrush() {
+    val colors = listOf(first, second) + listOfNotNull(third)
     override fun createShader(size: Size): Shader {
         val a = Math.toRadians(deg.toDouble())
         val dx = sin(a).toFloat(); val dy = -cos(a).toFloat()
