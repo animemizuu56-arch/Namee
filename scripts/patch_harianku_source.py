@@ -21,6 +21,26 @@ text, count = re.subn(
 if count != 1:
     raise SystemExit("Expected release signing block was not found")
 text = text.replace('            signingConfig = signingConfigs.getByName("release")\n', "")
+
+# Optional release signing is enabled only when a private key is supplied by CI secrets.
+if os.environ.get("HARIANKU_KEYSTORE"):
+    signing = '''    signingConfigs {
+        create("release") {
+            val signingStore = System.getenv("HARIANKU_KEYSTORE")
+                ?: throw GradleException("HARIANKU_KEYSTORE is required")
+            storeFile = file(signingStore)
+            storeType = "PKCS12"
+            storePassword = System.getenv("HARIANKU_STORE_PASSWORD")
+                ?: throw GradleException("HARIANKU_STORE_PASSWORD is required")
+            keyAlias = "harianku-release"
+            keyPassword = System.getenv("HARIANKU_KEY_PASSWORD")
+                ?: throw GradleException("HARIANKU_KEY_PASSWORD is required")
+        }
+    }
+
+'''
+    text = text.replace("    buildTypes {\n", signing + "    buildTypes {\n", 1)
+    text = text.replace('        release {\n', '        release {\n            signingConfig = signingConfigs.getByName("release")\n', 1)
 gradle.write_text(text)
 
 # The release keystore was embedded in the public source archive; never carry it into a build.
