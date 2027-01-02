@@ -48,6 +48,9 @@ jobs:
           test -f .build/harianku/harianku-android/app/build.gradle.kts
           chmod +x .build/harianku/harianku-android/gradlew
 
+      - name: Apply Harianku 2.3 repairs
+        run: python3 scripts/patch_harianku_source.py
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
