@@ -65,6 +65,9 @@ jobs:
 
       - name: Run unit and UI tests, then assemble debug APK
         working-directory: .build/harianku/harianku-android
+        env:
+          HARIANKU_STORE_PASSWORD: ${{ secrets.HARIANKU_STORE_PASSWORD }}
+          HARIANKU_KEY_PASSWORD: ${{ secrets.HARIANKU_KEY_PASSWORD }}
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Verify APK package metadata and signature
