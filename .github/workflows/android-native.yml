@@ -1,7 +1,7 @@
 name: Build Harianku Android
 on:
   push:
-    branches: [feature/android-native]
+    branches: [feature/android-native, release/android-stabilization]
     paths:
       - "android-native/**"
       - ".github/workflows/android-native.yml"
@@ -27,6 +27,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: harianku-native-apk
+          name: harianku-native-validation
           path: android-native/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
