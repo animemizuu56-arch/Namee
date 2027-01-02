@@ -3,7 +3,7 @@ import { getCache } from "@vercel/functions";
 import { slot, queueKey } from "./_key.js";
 
 /* only real browser push services, so this cannot be used to call other servers */
-const HOSTS = [/^fcm\\.googleapis\\.com$/, /\\.push\\.services\\.mozilla\\.com$/, /\\.notify\\.windows\\.com$/, /\\.push\\.apple\\.com$/];
+const HOSTS = [/^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /\.push\.apple\.com$/];
 const MAX_AHEAD = 6.9 * 86400, TTL = 7 * 86400;
 
 function subscription(s) {
