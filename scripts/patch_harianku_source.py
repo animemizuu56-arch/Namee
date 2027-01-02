@@ -43,14 +43,13 @@ old = '''        if (raw != null) try {
         if (out.isEmpty()) return DEFAULT.map { it to true }
         return out.sortedBy { it.first }'''
 new = '''        if (raw == null) return DEFAULT.map { it to true }
-        try {
-            val a = JSONArray(raw)
-            for (i in 0 until a.length()) {
-                val o = a.optJSONObject(i) ?: continue
-                val t = o.optString("t")
-                if (D.isTime(t)) out.add(t to o.optBoolean("on", true))
-            }
-        } catch (_: Exception) {
+        val a = try { JSONArray(raw) } catch (_: Exception) {
+            return DEFAULT.map { it to true }
+        }
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val t = o.optString("t")
+            if (D.isTime(t)) out.add(t to o.optBoolean("on", true))
         }
         return out.sortedBy { it.first }'''
 if old not in text:
