@@ -2,7 +2,7 @@
 const CACHE = "harianku-6";
 const FILES = ["/", "/style.css", "/app.js", "/push.js", "/icon.svg", "/manifest.webmanifest", "/fonts/grotesk.woff2", "/fonts/jakarta.woff2"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("harianku-") && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin || new URL(e.request.url).pathname.startsWith("/api/")) return;
   e.respondWith(fetch(e.request).then(r => {

@@ -1,6 +1,6 @@
 import { send } from "@vercel/queue";
 import { getCache } from "@vercel/functions";
-import { slot } from "./_key.js";
+import { slot, queueKey } from "./_key.js";
 
 /* only real browser push services, so this cannot be used to call other servers */
 const HOSTS = [/^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /\.push\.apple\.com$/];
@@ -21,13 +21,23 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method === "GET") return res.status(200).json({ key: process.env.VAPID_PUBLIC || "" });
   if (req.method !== "POST") return res.status(405).end();
-  if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return res.status(403).end();
+  if (req.headers.origin) {
+    try {
+      if (new URL(req.headers.origin).host !== req.headers.host) return res.status(403).end();
+    } catch { return res.status(403).end(); }
+  }
   const body = req.body || {}, sub = subscription(body.sub);
   if (!sub) return res.status(400).json({ error: "subscription" });
   const cache = getCache(), now = Date.now();
   const put = (msg, at) => {
     const delaySeconds = Math.max(0, Math.round((at - now) / 1000));
-    return send("reminders", msg, { delaySeconds, retentionSeconds: Math.min(TTL, delaySeconds + 3600) });
+    const key = msg.key || slot(sub.endpoint, "test");
+    const stamp = msg.stamp || String(Math.floor(now / 60000));
+    return send("reminders", msg, {
+      delaySeconds,
+      retentionSeconds: Math.min(TTL, delaySeconds + 3600),
+      idempotencyKey: queueKey(key, msg.kind, stamp)
+    });
   };
   try {
     if (body.test) {
