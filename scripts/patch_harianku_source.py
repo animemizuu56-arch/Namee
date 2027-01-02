@@ -96,6 +96,13 @@ class DailyEmptyTest {
         assertTrue(Daily.add(app, "09:30"))
         assertEquals(listOf("09:30"), Daily.list(app).map { it.first })
     }
+
+    @Test
+    fun corruptStoredSettingsRestoreTheDefaults() {
+        app.getSharedPreferences("harianku-daily", android.content.Context.MODE_PRIVATE)
+            .edit().putString("times", "not-json").commit()
+        assertEquals(Daily.DEFAULT, Daily.list(app).map { it.first })
+    }
 }
 ''')
 print("Patched versionName=2.3, removed embedded release signing material from build output, fixed empty daily reminders, and added regression test.")
