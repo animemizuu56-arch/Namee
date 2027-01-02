@@ -7,7 +7,7 @@ async function deliver(m) {
   let note = { title: "Tes Harianku", body: "Notifikasi dari server berhasil, walau web ditutup.", tag: "test" };
   if (m.kind !== "test") {
     const current = await getCache().get(m.key);
-    if (current && current !== m.stamp) return; /* finished, deleted or rescheduled */
+    if (current !== m.stamp) return; /* missing, finished, deleted or rescheduled */
     const mins = Math.max(1, Math.ceil((m.end - Date.now()) / 60000));
     if (m.kind === "soon" && m.end <= Date.now()) return;
     note = m.kind === "soon"
