@@ -32,7 +32,16 @@ const nice = (key, opt = { day: "numeric", month: "short" }) => new Date(key + "
 
 /* ---------- data ---------- */
 const str = (v, n) => String(v ?? "").slice(0, n);
-const isDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isDay = v => {
+  if (typeof v !== "string") return false;
+  const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(v);
+  if (!m) return false;
+  const y = Number(m[1]), month = Number(m[2]), date = Number(m[3]);
+  const parsed = new Date(0);
+  parsed.setFullYear(y, month - 1, date);
+  parsed.setHours(0, 0, 0, 0);
+  return parsed.getFullYear() === y && parsed.getMonth() === month - 1 && parsed.getDate() === date;
+};
 const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const id = v => /^[a-z0-9]{1,24}$/.test(v) ? v : uid();
 const DEFAULTS = { theme: "light", bg: "grid", accent: "#7c5cff", motion: "full", labels: "show", blur: 22, alpha: 7, shine: 55, radius: 24 };
