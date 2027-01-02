@@ -48,6 +48,15 @@ jobs:
           test -f .build/harianku/harianku-android/app/build.gradle.kts
           chmod +x .build/harianku/harianku-android/gradlew
 
+      - name: Prepare optional release signing key
+        env:
+          HARIANKU_KEYSTORE_BASE64: ${{ secrets.HARIANKU_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$HARIANKU_KEYSTORE_BASE64" ]; then
+            printf '%s' "$HARIANKU_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/harianku-release.p12"
+            echo "HARIANKU_KEYSTORE=$RUNNER_TEMP/harianku-release.p12" >> "$GITHUB_ENV"
+          fi
+
       - name: Apply Harianku 2.3 repairs
         run: python3 scripts/patch_harianku_source.py
 
@@ -64,6 +73,30 @@ jobs:
           APK=".build/harianku/harianku-android/app/build/outputs/apk/debug/app-debug.apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='id.affmstudio.harianku' versionCode='5' versionName='2.3'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+
+      - name: Build signed release APK
+        if: ${{ env.HARIANKU_KEYSTORE != '' }}
+        working-directory: .build/harianku/harianku-android
+        env:
+          HARIANKU_STORE_PASSWORD: ${{ secrets.HARIANKU_STORE_PASSWORD }}
+          HARIANKU_KEY_PASSWORD: ${{ secrets.HARIANKU_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease --stacktrace
+
+      - name: Verify release APK
+        if: ${{ env.HARIANKU_KEYSTORE != '' }}
+        run: |
+          set -euo pipefail
+          APK=".build/harianku/harianku-android/app/build/outputs/apk/release/app-release.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='id.affmstudio.harianku' versionCode='5' versionName='2.3'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+
+      - name: Upload signed release APK
+        if: ${{ env.HARIANKU_KEYSTORE != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: harianku-2.3-signed-release
+          path: .build/harianku/harianku-android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
 
       - name: Upload test reports
         if: always()
