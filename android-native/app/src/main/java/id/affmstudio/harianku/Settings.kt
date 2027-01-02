@@ -128,6 +128,7 @@ fun Settings() {
     val context = LocalContext.current
     H.now / 2000
     Title("sliders", 6, "Pengaturan")
+    UpdateCard()
     Playground()
     Card {
         H2("Notifikasi", Modifier.padding(bottom = 8.dp))

@@ -12,16 +12,35 @@ android {
         applicationId = "id.affmstudio.harianku"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "2.1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
-        // Optimised build, signed with the debug key so it can be installed directly.
-        release { signingConfig = signingConfigs.getByName("debug") }
+        // Local validation falls back to the runner's debug key.
+        // The release workflow requires the persistent keystore secrets.
+        release {
+            signingConfig = if (System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank())
+                signingConfigs.getByName("debug") else signingConfigs.getByName("release")
+        }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

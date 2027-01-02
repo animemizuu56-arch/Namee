@@ -21,6 +21,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -375,12 +376,12 @@ private fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Un
     val pal = LocalPal.current
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().imePadding().systemBarsPadding().pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectTapGestures { onClose() }
+            detectTapGestures { onClose() }
         }, contentAlignment = Alignment.Center) {
             Column(
                 Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().clip(pal.glassShape).background(pal.paper)
                     .border(1.dp, pal.line, pal.glassShape)
-                    .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures { } }
+                    .pointerInput(Unit) { detectTapGestures { } }
                     .verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), content = content
             )
