@@ -58,6 +58,13 @@ jobs:
         working-directory: .build/harianku/harianku-android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
+      - name: Verify APK package metadata and signature
+        run: |
+          set -euo pipefail
+          APK=".build/harianku/harianku-android/app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='id.affmstudio.harianku' versionCode='5' versionName='2.3'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
